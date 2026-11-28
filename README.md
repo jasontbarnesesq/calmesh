@@ -1,0 +1,20 @@
+# CalMesh
+
+Self-hosted calendar sync across **Microsoft 365** (multiple tenants), **Google Calendar** and **iCloud / Apple Calendar**, including busy-only blocking for privacy.
+
+> Status: Phase 1 (scaffold) complete. See [docs/WORK_PLAN.md](docs/WORK_PLAN.md).
+
+## Development
+
+Requires Node 22+.
+
+```sh
+npm install
+cp config/calmesh.config.example.yaml calmesh.config.yaml   # git-ignored; edit it
+npm run dev -- validate        # check your config
+npm run check                  # typecheck + lint + format + tests
+```
+
+## Security
+
+This repository is public. **Never commit credentials, tokens, `.env` files or calendar data.** Secrets belong in GitHub Actions secrets or a local `.env` (git-ignored).

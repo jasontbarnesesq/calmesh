@@ -1,0 +1,48 @@
+# CalMesh example config. Copy to calmesh.config.yaml (git-ignored) and edit.
+# This file holds NO secrets. Credentials come from environment variables / GitHub secrets.
+version: 1
+
+# Starts in dry-run: CalMesh only reports what it WOULD change. Set to false when you're happy.
+dryRun: true
+
+window:
+  daysBack: 7
+  daysAhead: 180
+
+accounts:
+  - id: firm-m365
+    provider: m365
+    tenant: common # or your tenant ID / domain
+    auth: delegated # "app" for tenants you administer (needs mailbox:)
+
+  - id: client-m365
+    provider: m365
+    tenant: common
+
+  - id: personal-google
+    provider: google
+    email: you@example.com
+
+  - id: icloud
+    provider: icloud
+    # usernameEnv / passwordEnv default to ICLOUD_USERNAME / ICLOUD_APP_PASSWORD
+
+rules:
+  # Block time on the firm calendar for anything on the client tenant (no details cross over).
+  - id: client-to-firm
+    from: [{ account: client-m365, calendar: primary }]
+    to: [{ account: firm-m365, calendar: primary }]
+    privacy: busy
+
+  # Two-way busy blocking = two one-way rules.
+  - id: firm-to-personal
+    from: [{ account: firm-m365 }]
+    to: [{ account: personal-google }, { account: icloud }]
+    privacy: busy
+
+  - id: personal-to-firm
+    from: [{ account: personal-google }, { account: icloud }]
+    to: [{ account: firm-m365 }]
+    privacy: busy
+    filters:
+      skipAllDay: true

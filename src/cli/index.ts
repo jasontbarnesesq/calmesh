@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import { Command } from "commander";
+import { ConfigError, loadConfig } from "../config/load.js";
+
+const DEFAULT_CONFIG = "calmesh.config.yaml";
+
+// Works from both src/cli (tsx) and dist/cli (built): package.json is two levels up.
+const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+  version: string;
+};
+
+function notYet(what: string, phase: number): never {
+  console.error(
+    `${what} is not implemented yet (planned for Phase ${phase}, see docs/WORK_PLAN.md).`,
+  );
+  process.exit(2);
+}
+
+export function buildProgram(): Command {
+  const program = new Command()
+    .name("calmesh")
+    .description("Sync calendars across Microsoft 365, Google Calendar and iCloud.")
+    .version(pkg.version)
+    .option("-c, --config <path>", "config file", DEFAULT_CONFIG);
+
+  program
+    .command("validate")
+    .description("check the config file without contacting any calendar")
+    .action(async () => {
+      const { config: path } = program.opts<{ config: string }>();
+      const cfg = await loadConfig(path);
+      const enabled = cfg.rules.filter((r) => r.enabled).length;
+      console.log(
+        `Config OK: ${cfg.accounts.length} account(s), ${cfg.rules.length} rule(s) (${enabled} enabled), ` +
+          `window -${cfg.window.daysBack}d/+${cfg.window.daysAhead}d, ` +
+          (cfg.dryRun ? "dry-run ON" : "LIVE writes"),
+      );
+    });
+
+  program
+    .command("auth")
+    .description("sign in to an account and store its credentials")
+    .argument("<account-id>", "account id from the config")
+    .action(() => notYet("auth", 3));
+
+  program
+    .command("list")
+    .description("list calendars for every configured account")
+    .action(() => notYet("list", 3));
+
+  program
+    .command("sync")
+    .description("run every enabled rule once")
+    .option("--dry-run", "report changes without writing (overrides config)")
+    .option("--live", "write changes (overrides config)")
+    .action(() => notYet("sync", 3));
+
+  return program;
+}
+
+async function main(): Promise<void> {
+  try {
+    await buildProgram().parseAsync(process.argv);
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      console.error(err.message);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
+await main();
