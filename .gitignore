@@ -1,0 +1,19 @@
+# Dependencies / build
+node_modules/
+dist/
+coverage/
+
+# Secrets & local state — NEVER commit
+.env
+.env.*
+!.env.example
+state/
+*.token.json
+*.secret.*
+calmesh.config.yaml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
