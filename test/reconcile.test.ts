@@ -12,7 +12,7 @@ const rule = configSchema.parse({
   version: 1,
   accounts: [
     { id: "work", provider: "m365" },
-    { id: "personal", provider: "google", email: "example@example.com" },
+    { id: "personal", provider: "icloud" },
   ],
   rules: [{ id: "mirror", from: [source], to: [target] }],
 }).rules[0]!;
