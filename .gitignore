@@ -7,7 +7,7 @@ coverage/
 .env
 .env.*
 !.env.example
-state/
+/state/
 *.token.json
 *.secret.*
 calmesh.config.yaml
