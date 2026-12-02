@@ -1,8 +1,8 @@
 # CalMesh
 
-Self-hosted calendar sync across **Microsoft 365** (multiple tenants), **Google Calendar** and **iCloud / Apple Calendar**, including busy-only blocking for privacy.
+Self-hosted calendar sync across **Microsoft 365** (multiple tenants) and **iCloud / Apple Calendar**, including busy-only blocking for privacy.
 
-> Status: Phase 1 (scaffold) complete. See [docs/WORK_PLAN.md](docs/WORK_PLAN.md).
+> Status: Phase 2 (sync planner) complete. See [docs/WORK_PLAN.md](docs/WORK_PLAN.md).
 
 ## Development
 

@@ -20,7 +20,7 @@ function notYet(what: string, phase: number): never {
 export function buildProgram(): Command {
   const program = new Command()
     .name("calmesh")
-    .description("Sync calendars across Microsoft 365, Google Calendar and iCloud.")
+    .description("Sync calendars across Microsoft 365 and iCloud.")
     .version(pkg.version)
     .option("-c, --config <path>", "config file", DEFAULT_CONFIG);
 

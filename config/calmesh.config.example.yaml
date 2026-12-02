@@ -19,10 +19,6 @@ accounts:
     provider: m365
     tenant: common
 
-  - id: personal-google
-    provider: google
-    email: you@example.com
-
   - id: icloud
     provider: icloud
     # usernameEnv / passwordEnv default to ICLOUD_USERNAME / ICLOUD_APP_PASSWORD
@@ -37,11 +33,11 @@ rules:
   # Two-way busy blocking = two one-way rules.
   - id: firm-to-personal
     from: [{ account: firm-m365 }]
-    to: [{ account: personal-google }, { account: icloud }]
+    to: [{ account: icloud }]
     privacy: busy
 
   - id: personal-to-firm
-    from: [{ account: personal-google }, { account: icloud }]
+    from: [{ account: icloud }]
     to: [{ account: firm-m365 }]
     privacy: busy
     filters:

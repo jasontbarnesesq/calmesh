@@ -6,7 +6,7 @@ const minimal = {
   version: 1,
   accounts: [
     { id: "work", provider: "m365" },
-    { id: "home", provider: "google", email: "me@example.com" },
+    { id: "home", provider: "icloud" },
   ],
   rules: [{ id: "work-to-home", from: [{ account: "work" }], to: [{ account: "home" }] }],
 };
@@ -25,7 +25,7 @@ describe("config", () => {
   it("parses the example config", async () => {
     const path = fileURLToPath(new URL("../config/calmesh.config.example.yaml", import.meta.url));
     const cfg = await loadConfig(path);
-    expect(cfg.accounts.map((a) => a.provider)).toEqual(["m365", "m365", "google", "icloud"]);
+    expect(cfg.accounts.map((a) => a.provider)).toEqual(["m365", "m365", "icloud"]);
     expect(cfg.rules.length).toBeGreaterThan(0);
   });
 

@@ -1,7 +1,7 @@
 {
   "name": "calmesh",
   "version": "0.1.0",
-  "description": "Self-hosted calendar sync across Microsoft 365, Google Calendar and iCloud (CalDAV).",
+  "description": "Self-hosted calendar sync across Microsoft 365 and iCloud (CalDAV).",
   "license": "MIT",
   "type": "module",
   "engines": {

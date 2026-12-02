@@ -24,13 +24,6 @@ const m365Account = z.object({
   mailbox: z.email().optional(),
 });
 
-const googleAccount = z.object({
-  id,
-  provider: z.literal("google"),
-  /** Google account email, used for display and matching only. */
-  email: z.email(),
-});
-
 const icloudAccount = z.object({
   id,
   provider: z.literal("icloud"),
@@ -40,11 +33,7 @@ const icloudAccount = z.object({
   passwordEnv: envVarName.default("ICLOUD_APP_PASSWORD"),
 });
 
-export const accountSchema = z.discriminatedUnion("provider", [
-  m365Account,
-  googleAccount,
-  icloudAccount,
-]);
+export const accountSchema = z.discriminatedUnion("provider", [m365Account, icloudAccount]);
 
 const calendarRef = z.object({
   account: id,

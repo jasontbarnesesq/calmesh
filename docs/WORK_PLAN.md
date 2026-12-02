@@ -2,7 +2,7 @@
 
 > Working name. CalMesh is an original, self-hosted tool that keeps several calendars in sync. You run it for your own accounts. It offers the same _kind_ of service as commercial calendar-sync products, but it does not copy their branding, UI or code.
 
-**Goal:** keep calendars in **Microsoft 365 (one or more tenants)**, **Google (Workspace and/or consumer)** and **iCloud** in sync. Apple Calendar on Mac, iPhone and iPad shows iCloud, Google and Exchange accounts, so syncing those sources covers Apple Calendar too.
+**Goal:** keep calendars in **Microsoft 365 (one or more tenants)** and **iCloud** in sync. Apple Calendar on Mac, iPhone and iPad shows iCloud, Google and Exchange accounts, so syncing those sources covers Apple Calendar too.
 
 **Status:** Planning · Repo created 2026-11-28 · Local path `C:\dev\calmesh`
 
@@ -12,7 +12,7 @@
 
 | #   | Capability                                                                                    | Priority |
 | --- | --------------------------------------------------------------------------------------------- | -------- |
-| F1  | Connect any number of accounts: M365 (multi-tenant), Google, iCloud (CalDAV)                  | Must     |
+| F1  | Connect any number of accounts: M365 (multi-tenant), iCloud (CalDAV)                          | Must     |
 | F2  | Define **sync rules**: source calendar(s) → target calendar(s), one-way or two-way            | Must     |
 | F3  | **Privacy modes** per rule: `busy-only` (title "Busy", no details), `title-only`, `full-copy` | Must     |
 | F4  | Create, update and delete events and carry the change to every target                         | Must     |
@@ -40,15 +40,6 @@
 - Loop marker: `singleValueExtendedProperties` (a custom GUID-named property) holding the source event ID.
 - Push: Graph change-notification subscriptions need a public HTTPS endpoint and expire after about 3 days. **Phase 2.** Start with polling plus delta.
 
-### Google Calendar API
-
-- API: `events.list` with **`syncToken`** for incremental sync. A `410 Gone` response means you must do a full resync.
-- Auth: a Google Cloud project with an OAuth client (Desktop or Web) and scope `https://www.googleapis.com/auth/calendar.events` (plus `calendar.readonly` to list calendars).
-  - ⚠️ **While the OAuth consent screen is in "Testing" mode, refresh tokens expire after 7 days.** Fixes: (a) mark the app _Internal_ if every Google account is in your Workspace org, or (b) set it to _In production_. For personal use, an unverified app with fewer than 100 users is fine; you just click through the "unverified app" warning once.
-  - Workspace option: a service account with domain-wide delegation (admin only), which also avoids refresh tokens.
-- Loop marker: `extendedProperties.private.calmeshSource`.
-- Push: `events.watch` channels need an HTTPS endpoint. **Phase 2.**
-
 ### iCloud / Apple Calendar — CalDAV
 
 - There is **no REST API**. Use CalDAV at `https://caldav.icloud.com` with your Apple ID and an **app-specific password** (appleid.apple.com → Sign-In & Security → App-Specific Passwords; requires 2FA). **You create and enter that password yourself.** It goes into secrets, never into the repo.
@@ -61,7 +52,7 @@
 
 ### "Apple Calendar" itself
 
-- The macOS/iOS Calendar app is a _client_, not a data source. Any calendar shown there lives in iCloud, Google, Exchange or a local "On My Mac" store. **"On My Mac" local calendars cannot be synced from the cloud.** Move them to iCloud first.
+- The macOS/iOS Calendar app is a _client_, not a data source. Any calendar shown there lives in iCloud, Exchange or a local "On My Mac" store. **"On My Mac" local calendars cannot be synced from the cloud.** Move them to iCloud first.
 
 ---
 
@@ -70,7 +61,6 @@
 ```
                  ┌──────────────── CalMesh engine (TypeScript / Node 22+) ─────────────────┐
   M365 tenants ──┤ GraphConnector  ┐                                                       │
-  Google accts ──┤ GoogleConnector ├─► normalize → Canonical Event → Rule engine → diff ──┼─► writes to targets
   iCloud       ──┤ CalDavConnector ┘        (loop filter, privacy transform, filters)      │
                  │                                   ▲                                    │
                  │                     State store: tokens, sync cursors, mapping table   │
@@ -94,11 +84,10 @@
 | Option                                                            | How it runs                                            | Pros                                                  | Cons                                                                                                                                                                                      |
 | ----------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **A. GitHub Actions cron** _(recommended to start)_               | Scheduled workflow every 10–15 min runs `npm run sync` | Free for public repos, nothing to host, logs built in | Cron is best-effort (can be late); **scheduled workflows are disabled after 60 days without repo activity**; secrets can't be updated from a run without extra setup; no inbound webhooks |
-| B. Google Apps Script backend (like your Scriptable/Google guide) | Time-driven trigger every 5–15 min                     | Free, always-on, easy `doGet` endpoint for the widget | `UrlFetchApp` **cannot send CalDAV `PROPFIND`/`REPORT`**, so iCloud read sync is not feasible there; 6-min execution limit; JS-only, no npm                                               |
 | C. Small cloud function / VM (Azure Functions, Cloud Run, Fly.io) | Timer plus webhook endpoints                           | Real push notifications, near-real-time               | A little cost and ops                                                                                                                                                                     |
 | D. Your always-on PC / Mac                                        | Windows Task Scheduler / launchd                       | Simplest secrets story                                | Stops when the machine sleeps                                                                                                                                                             |
 
-**Recommendation:** build one engine that runs anywhere (CLI). Run it on **GitHub Actions (A)** first. Use **Google Apps Script (B) only as the status/widget backend**, the part your Scriptable guide covers well. Move to **C** later if you want real-time push.
+**Recommendation:** build one engine that runs anywhere (CLI). Run it on **GitHub Actions (A)** first. Move to **C** later if you want real-time push.
 
 ---
 
@@ -123,7 +112,7 @@ The repo will be **public**, so:
 ## 5. Tech stack
 
 - **Language:** TypeScript on Node 22 LTS+ (Node 26 is installed locally)
-- **Libraries:** `@azure/msal-node`, `@microsoft/microsoft-graph-client`, `googleapis`, `tsdav` (CalDAV), `ical.js` (iCalendar), `rrule`, `luxon` (time zones), `zod` (config validation), `pino` (logging with redaction)
+- **Libraries:** `@azure/msal-node`, `@microsoft/microsoft-graph-client`, `tsdav` (CalDAV), `ical.js` (iCalendar), `rrule`, `luxon` (time zones), `zod` (config validation), `pino` (logging with redaction)
 - **Tests:** `vitest`; recorded HTTP fixtures via `nock`; a local CalDAV server (Radicale in Docker) for integration tests
 - **Config:** `calmesh.config.yaml` (rules, no secrets) plus env vars/secrets
 - **CI:** GitHub Actions: lint, typecheck and tests on PR; scheduled `sync` workflow
@@ -135,11 +124,11 @@ The repo will be **public**, so:
 calmesh/
   src/
     core/          canonical model, rule engine, diff, mapping, redaction
-    connectors/    graph/, google/, caldav/
+    connectors/    graph/, caldav/
     state/         store interface + file, KV, encrypted backends
     cli/           calmesh auth | list | sync | dry-run | status
   config/          calmesh.config.example.yaml
-  widget/          scriptable/calmesh-widget.js, apps-script/Code.gs
+  widget/          scriptable/calmesh-widget.js
   .github/workflows/  ci.yml, sync.yml
   docs/            WORK_PLAN.md, SETUP-*.md, ARCHITECTURE.md
   test/
@@ -156,7 +145,6 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 - [ ] Confirm the app name and GitHub owner (personal or org) for the public repo
 - [ ] List every calendar to sync, which direction, and which privacy mode
 - [ ] Decide hosting (A/B/C/D) and the state store
-- [ ] Share the Scriptable + Google backend guide (didn't come through) so the widget phase follows it
 - **Done when:** the §9 decisions table is filled in.
 
 ### Phase 1 — Scaffold (1 day)
@@ -175,20 +163,17 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 - [ ] Unit tests: recurrence, all-day, TZ, deletes, loop prevention
 - **Done when:** given two in-memory calendars, the engine produces the right plan for 30+ test scenarios.
 
-### Phase 3 — Google connector (2 days)
-
-- [ ] OAuth desktop flow (`calmesh auth google`) that stores the refresh token
-- [ ] List calendars, incremental sync via `syncToken`, 410 handling
-- [ ] Create/update/delete with `extendedProperties`
-- **Done when:** one-way Google → Google busy-blocking works between two of your accounts in dry-run, then live.
-
-### Phase 4 — Microsoft 365 connector (2–3 days)
+### Phase 3 — Microsoft 365 connector (2–3 days)
 
 - [ ] Entra app registration (multi-tenant) and setup doc
 - [ ] Device-code or auth-code flow (`calmesh auth m365`), token rotation persisted
 - [ ] `calendarView/delta`, create/update/delete with extended properties
 - [ ] Optional app-only mode for tenants you administer
-- **Done when:** M365 ⇄ Google busy-blocking works both ways, including recurring meetings and cancellations.
+- **Done when:** Cross-tenant M365 busy-blocking works both ways, including recurring meetings and cancellations.
+
+### Phase 4 — Cross-tenant acceptance
+
+Verify a busy-only preview and live copies between two Microsoft tenants.
 
 ### Phase 5 — iCloud CalDAV connector (3–4 days, the hardest part)
 
@@ -197,7 +182,7 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 - [ ] `sync-collection` REPORT with ETag fallback
 - [ ] iCalendar build/parse with VTIMEZONE, RRULE, RECURRENCE-ID overrides
 - [ ] Integration tests against Radicale, then live iCloud
-- **Done when:** iCloud ⇄ M365 ⇄ Google all sync, and events appear correctly in Apple Calendar on Mac and iPhone.
+- **Done when:** iCloud and M365 sync, and events appear correctly in Apple Calendar on Mac and iPhone.
 
 ### Phase 6 — Unattended operation on GitHub (1–2 days)
 
@@ -210,13 +195,13 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 ### Phase 7 — Status and Scriptable widget (1–2 days)
 
 - [ ] Engine writes sanitized `status.json` (last run, per-rule counts, errors; no event details)
-- [ ] Backend per your guide (likely Google Apps Script `doGet` with a shared-secret key)
+- [ ] Read aggregate sync status from GitHub Actions
 - [ ] Scriptable widget: last-sync time, health dot, next three "busy" blocks (optional, private only)
 - **Done when:** the iPhone home-screen widget shows live status.
 
 ### Phase 8 — Hardening and nice-to-haves (ongoing)
 
-- [ ] Push notifications (Graph subscriptions, Google watch) on hosting option C for near-real-time sync
+- [ ] Push notifications (Graph subscriptions) on hosting option C for near-real-time sync
 - [ ] Web UI for rules; free/busy booking page
 - [ ] `calmesh doctor` (check tokens, scopes, clock skew); `calmesh cleanup` (remove all CalMesh-created events, a safety valve)
 
@@ -237,7 +222,7 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 | Risk                             | Mitigation                                                                   |
 | -------------------------------- | ---------------------------------------------------------------------------- |
 | Duplicate/ping-pong events       | Triple loop guard (§3), idempotent hashes, `cleanup` command                 |
-| Token expiry stops sync silently | Failure alerts, `doctor` command, Google app in Production/Internal          |
+| Token expiry stops sync silently | Failure alerts, `doctor` command                                             |
 | Other tenant blocks consent      | Ask the admin for consent, or use that tenant's published ICS feed read-only |
 | Public logs leak client info     | Redaction by default plus a test that fails on leaked titles                 |
 | GitHub cron delays/disable       | Keep-alive, or move to option C/D                                            |
@@ -254,4 +239,4 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 | Hosting                | A / B / C / D                   | A (proposed)         |
 | State store            | KV / private gist / Azure Table |                      |
 | M365 auth per tenant   | delegated / app-only            |                      |
-| Widget backend         | Apps Script / other             | per guide            |
+| Widget backend         | GitHub Actions                  | aggregate run status |
