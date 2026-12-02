@@ -5,11 +5,13 @@ import { z } from "zod";
 import type { CopyMapping } from "../core/reconcile.js";
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const snapshotSchema = z.strictObject({
-  version: z.literal(1),
-  revision: z.string().uuid(),
-  mappings: z.array(z.strictObject({ key: hash, digest: hash, targetId: z.string().min(1) })),
-}).refine(({ mappings }) => new Set(mappings.map(({ key }) => key)).size === mappings.length);
+const snapshotSchema = z
+  .strictObject({
+    version: z.literal(1),
+    revision: z.string().uuid(),
+    mappings: z.array(z.strictObject({ key: hash, digest: hash, targetId: z.string().min(1) })),
+  })
+  .refine(({ mappings }) => new Set(mappings.map(({ key }) => key)).size === mappings.length);
 
 export interface MappingSnapshot {
   revision: string | null;
@@ -63,7 +65,8 @@ export class FileMappingStore implements MappingStore {
 
     try {
       const current = await this.load();
-      if (current.revision !== snapshot.revision) throw new Error("CalMesh mapping revision changed");
+      if (current.revision !== snapshot.revision)
+        throw new Error("CalMesh mapping revision changed");
 
       const tempPath = this.path + "." + next.data.revision + ".tmp";
       const temp = await open(tempPath, "wx", 0o600);
