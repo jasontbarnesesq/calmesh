@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { Command } from "commander";
 import { ConfigError, loadConfig } from "../config/load.js";
 
+import { MicrosoftPreviewError } from "../connectors/microsoft.js";
+import { previewMicrosoftRoute } from "./microsoft-preview.js";
+
 const DEFAULT_CONFIG = "calmesh.config.yaml";
 
 // Works from both src/cli (tsx) and dist/cli (built): package.json is two levels up.
@@ -56,6 +59,18 @@ export function buildProgram(): Command {
     .option("--live", "write changes (overrides config)")
     .action(() => notYet("sync", 3));
 
+  program
+    .command("preview")
+    .description("preview a single busy-only Microsoft 365 rule")
+    .argument("<rule-id>", "rule id from the config")
+    .action(async (ruleId: string) => {
+      const { config: path } = program.opts<{ config: string }>();
+      const counts = await previewMicrosoftRoute(await loadConfig(path), ruleId);
+      console.log(
+        `Preview: ${counts.create} create, ${counts.update} update, ${counts.delete} delete, ${counts.skipped} skipped (all-day or unknown availability).`,
+      );
+    });
+
   return program;
 }
 
@@ -63,7 +78,7 @@ async function main(): Promise<void> {
   try {
     await buildProgram().parseAsync(process.argv);
   } catch (err) {
-    if (err instanceof ConfigError) {
+    if (err instanceof ConfigError || err instanceof MicrosoftPreviewError) {
       console.error(err.message);
       process.exit(1);
     }
