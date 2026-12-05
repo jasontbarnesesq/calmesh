@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { configSchema } from "../src/config/schema.js";
-import { previewMicrosoftRoute } from "../src/cli/microsoft-preview.js";
+import { previewRoute } from "../src/cli/preview.js";
 import { readCalendarView } from "../src/connectors/microsoft.js";
 
 afterEach(() => {
@@ -47,7 +47,7 @@ it("previews across accounts with GET requests and keeps subjects out of request
     });
   });
   vi.stubGlobal("fetch", fetchMock);
-  expect(await previewMicrosoftRoute(config, "sample")).toEqual({
+  expect(await previewRoute(config, "sample")).toEqual({
     create: 1,
     update: 0,
     delete: 0,
@@ -75,4 +75,40 @@ it("never forwards a bearer token to a different pagination origin", async () =>
     }),
   ).rejects.toThrow("invalid calendar page link");
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("previews an iCloud source into a Microsoft 365 destination without leaking titles", async () => {
+  const { routes } = await import("./fixtures/icloud-server.js");
+  const config = configSchema.parse({
+    version: 1,
+    window: { daysBack: 0, daysAhead: 730 },
+    accounts: [
+      { id: "icloud", provider: "icloud" },
+      { ...account, id: "target" },
+    ],
+    rules: [{ id: "home-to-work", from: [{ account: "icloud" }], to: [{ account: "target" }] }],
+  });
+  const env = {
+    ICLOUD_USERNAME: "me@icloud.com",
+    ICLOUD_APP_PASSWORD: "abcd-efgh-ijkl-mnop",
+    CALMESH_M365_TARGET_ACCESS_TOKEN: "target-test-token",
+  };
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+  const icloud = routes();
+  const graph = vi.fn(async () => Response.json({ value: [] }));
+  vi.stubGlobal("fetch", (input: URL | string | Request, init?: RequestInit) =>
+    new URL(String(input)).hostname === "graph.microsoft.com"
+      ? graph()
+      : icloud.fetchImpl(input, init),
+  );
+  vi.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z"), toFake: ["Date"] });
+  try {
+    const counts = await previewRoute(config, "home-to-work");
+    expect(counts).toEqual({ create: 1, update: 0, delete: 0, skipped: 0 });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(graph).toHaveBeenCalledTimes(1);
+  // Discovery ran once even though source read and destination probe share the client.
+  expect(icloud.calls.filter((c) => c.method === "PROPFIND" && c.depth === "1")).toHaveLength(1);
 });

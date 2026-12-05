@@ -31,6 +31,8 @@ const icloudAccount = z.object({
   usernameEnv: envVarName.default("ICLOUD_USERNAME"),
   /** Env var holding an Apple app-specific password, never the Apple ID password. */
   passwordEnv: envVarName.default("ICLOUD_APP_PASSWORD"),
+  /** Extra addresses that identify you on invitations (to honour skipDeclined). */
+  ownerEmails: z.array(z.email()).default([]),
 });
 
 export const accountSchema = z.discriminatedUnion("provider", [m365Account, icloudAccount]);

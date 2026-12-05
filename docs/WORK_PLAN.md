@@ -4,7 +4,7 @@
 
 **Goal:** keep calendars in **Microsoft 365 (one or more tenants)** and **iCloud** in sync. Apple Calendar on Mac, iPhone and iPad shows iCloud, Google and Exchange accounts, so syncing those sources covers Apple Calendar too.
 
-**Status:** Planning · Repo created 2026-11-28 · Local path `C:\dev\calmesh`
+**Status:** Phases 1–2 done; Phase 3 started (M365 read-only preview); Phase 5 started (iCloud read side) · Repo created 2026-11-28 · Local path `C:\dev\calmesh`
 
 ---
 
@@ -149,18 +149,19 @@ Size estimates assume focused part-time work. "Done when" = acceptance criteria.
 
 ### Phase 1 — Scaffold (1 day)
 
-- [ ] `npm init`, TypeScript, ESLint/Prettier, vitest
-- [ ] Config schema (zod) plus example config
-- [ ] Logger with redaction, and the CLI skeleton (`calmesh --help`)
-- [ ] CI workflow (lint/test), Dependabot, branch protection
+- [x] `npm init`, TypeScript, ESLint/Prettier, vitest
+- [x] Config schema (zod) plus example config
+- [x] Logger with redaction, and the CLI skeleton (`calmesh --help`)
+- [x] CI workflow (lint/test), Dependabot
+- [ ] Branch protection on `main` (GitHub setting)
 - **Done when:** CI is green on an empty-but-real project.
 
 ### Phase 2 — Canonical model and rule engine (2–3 days)
 
-- [ ] Canonical event types, privacy transforms, filters
-- [ ] Diff/reconcile algorithm (create/update/delete plan) with a pure-function core
-- [ ] Mapping table plus state-store interface (file backend first)
-- [ ] Unit tests: recurrence, all-day, TZ, deletes, loop prevention
+- [x] Canonical event types, privacy transforms, filters
+- [x] Diff/reconcile algorithm (create/update/delete plan) with a pure-function core
+- [x] Mapping table plus state-store interface (file backend first)
+- [x] Unit tests: recurrence, all-day, TZ, deletes, loop prevention
 - **Done when:** given two in-memory calendars, the engine produces the right plan for 30+ test scenarios.
 
 ### Phase 3 — Microsoft 365 connector (2–3 days)
@@ -177,10 +178,13 @@ Verify a busy-only preview and live copies between two Microsoft tenants.
 
 ### Phase 5 — iCloud CalDAV connector (3–4 days, the hardest part)
 
-- [ ] App-specific password setup doc
-- [ ] Discovery and caching of calendar URLs
+- [x] App-specific password setup doc ([ICLOUD_SETUP.md](ICLOUD_SETUP.md))
+- [x] Discovery and caching of calendar URLs (principal → home → calendars; `calmesh list`; `primary` via the scheduling inbox)
 - [ ] `sync-collection` REPORT with ETag fallback
-- [ ] iCalendar build/parse with VTIMEZONE, RRULE, RECURRENCE-ID overrides
+- [x] iCalendar parse: IANA and VTIMEZONE zones, DST, RRULE/EXDATE expansion, RECURRENCE-ID overrides
+- [x] Read events in the window; iCloud works as a `preview` source or destination
+- [ ] iCalendar build and writes: `PUT` with `If-Match`/`If-None-Match`, `DELETE`, `X-CALMESH-SOURCE` marker
+- [x] Recorded-response tests modeled on iCloud (partition hosts, credential safety, retries)
 - [ ] Integration tests against Radicale, then live iCloud
 - **Done when:** iCloud and M365 sync, and events appear correctly in Apple Calendar on Mac and iPhone.
 

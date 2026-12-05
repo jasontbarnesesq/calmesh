@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Command } from "commander";
 import { ConfigError, loadConfig } from "../config/load.js";
-
-import { MicrosoftPreviewError } from "../connectors/microsoft.js";
-import { previewMicrosoftRoute } from "./microsoft-preview.js";
+import { CalDavError, createICloudClient } from "../connectors/icloud.js";
+import { MicrosoftPreviewError, PreviewError, previewRoute } from "./preview.js";
 
 const DEFAULT_CONFIG = "calmesh.config.yaml";
 
@@ -49,8 +48,24 @@ export function buildProgram(): Command {
 
   program
     .command("list")
-    .description("list calendars for every configured account")
-    .action(() => notYet("list", 3));
+    .description(
+      "list calendar ids for every configured account (local use; prints calendar names)",
+    )
+    .action(async () => {
+      const { config: path } = program.opts<{ config: string }>();
+      const cfg = await loadConfig(path);
+      for (const account of cfg.accounts) {
+        if (account.provider !== "icloud") {
+          console.log(
+            `${account.id} (m365): listing is not available yet; use "primary" or a Graph calendar id.`,
+          );
+          continue;
+        }
+        const calendars = await createICloudClient(account).listCalendars();
+        console.log(`${account.id} (icloud): ${calendars.length} calendar(s)`);
+        for (const c of calendars) console.log(`  ${c.id}  ${c.name}`);
+      }
+    });
 
   program
     .command("sync")
@@ -61,13 +76,13 @@ export function buildProgram(): Command {
 
   program
     .command("preview")
-    .description("preview a single busy-only Microsoft 365 rule")
+    .description("dry-run one busy-only rule (Microsoft 365 and/or iCloud); prints counts only")
     .argument("<rule-id>", "rule id from the config")
     .action(async (ruleId: string) => {
       const { config: path } = program.opts<{ config: string }>();
-      const counts = await previewMicrosoftRoute(await loadConfig(path), ruleId);
+      const counts = await previewRoute(await loadConfig(path), ruleId);
       console.log(
-        `Preview: ${counts.create} create, ${counts.update} update, ${counts.delete} delete, ${counts.skipped} skipped (all-day or unknown availability).`,
+        `Preview: ${counts.create} create, ${counts.update} update, ${counts.delete} delete, ${counts.skipped} skipped (unsupported or unreadable).`,
       );
     });
 
@@ -75,10 +90,17 @@ export function buildProgram(): Command {
 }
 
 async function main(): Promise<void> {
+  // Local credentials (git-ignored). Variables already set in the environment win.
+  if (existsSync(".env")) process.loadEnvFile(".env");
   try {
     await buildProgram().parseAsync(process.argv);
   } catch (err) {
-    if (err instanceof ConfigError || err instanceof MicrosoftPreviewError) {
+    if (
+      err instanceof ConfigError ||
+      err instanceof MicrosoftPreviewError ||
+      err instanceof PreviewError ||
+      err instanceof CalDavError
+    ) {
       console.error(err.message);
       process.exit(1);
     }

@@ -22,6 +22,8 @@ accounts:
   - id: icloud
     provider: icloud
     # usernameEnv / passwordEnv default to ICLOUD_USERNAME / ICLOUD_APP_PASSWORD
+    # ownerEmails: [you@example.com]   # addresses you're invited at (for skipDeclined)
+    # Calendar ids: run `calmesh list`; "primary" = your iCloud default calendar.
 
 rules:
   # Block time on the firm calendar for anything on the client tenant (no details cross over).

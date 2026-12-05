@@ -2,7 +2,7 @@
 
 Self-hosted calendar sync across **Microsoft 365** (multiple tenants) and **iCloud / Apple Calendar**, including busy-only blocking for privacy.
 
-> Status: Phase 2 (sync planner) complete. See [docs/WORK_PLAN.md](docs/WORK_PLAN.md).
+> Status: Phase 2 (sync planner) complete. Read-only previews work for Microsoft 365 and iCloud ([iCloud setup](docs/ICLOUD_SETUP.md)). See [docs/WORK_PLAN.md](docs/WORK_PLAN.md).
 
 ## Development
 
