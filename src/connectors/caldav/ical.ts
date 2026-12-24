@@ -5,6 +5,23 @@ import { isIanaZone, wallTimeToUtc } from "./timezone.js";
 /** iCalendar property CalMesh stamps on every copy it writes (loop prevention). */
 export const COPY_MARKER_PROPERTY = "x-calmesh-source";
 
+/** UID of a CalMesh copy. Recognizable by itself in case a server drops the marker property. */
+export function copyUid(key: string): string {
+  return `calmesh-${key}`;
+}
+
+/** True when every event in an .ics resource has this UID (and there is at least one). */
+export function hasUid(ics: string, uid: string): boolean {
+  try {
+    const events = new ICAL.Component(ICAL.parse(ics)).getAllSubcomponents("vevent");
+    return events.length > 0 && events.every((e) => e.getFirstPropertyValue("uid") === uid);
+  } catch {
+    return false;
+  }
+}
+
+const COPY_UID = /^calmesh-[0-9a-f]{64}$/;
+
 export interface ParseOptions {
   windowStart: Date;
   windowEnd: Date;
@@ -170,6 +187,7 @@ function describe(
 
   const marker = text(c, COPY_MARKER_PROPERTY);
   if (marker !== undefined) event.copyMarker = marker;
+  else if (COPY_UID.test(event.id)) event.copyMarker = event.id;
   return event;
 }
 

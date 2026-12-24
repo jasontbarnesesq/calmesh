@@ -190,16 +190,23 @@ export class CalDavClient {
   private async request(
     method: string,
     url: URL,
-    opts: { depth?: "0" | "1"; body?: string } = {},
-  ): Promise<{ status: number; text: string; url: URL }> {
+    opts: {
+      depth?: "0" | "1";
+      body?: string;
+      contentType?: string;
+      headers?: Record<string, string>;
+      /** Error statuses the caller handles itself instead of getting an exception. */
+      accept?: readonly number[];
+    } = {},
+  ): Promise<{ status: number; text: string; url: URL; etag?: string }> {
     let target = url;
     for (let redirects = 0; ;) {
       if (!this.trusted(target)) {
         throw new CalDavError("Refusing to send credentials to an untrusted host.");
       }
-      const headers: Record<string, string> = { Authorization: this.auth };
+      const headers: Record<string, string> = { ...opts.headers, Authorization: this.auth };
       if (opts.depth) headers.Depth = opts.depth;
-      if (opts.body) headers["Content-Type"] = "application/xml; charset=utf-8";
+      if (opts.body) headers["Content-Type"] = opts.contentType ?? "application/xml; charset=utf-8";
 
       let response: Response | undefined;
       for (let attempt = 0; ; attempt++) {
@@ -229,6 +236,13 @@ export class CalDavClient {
         target = this.resolve(response.headers.get("location")!, target);
         continue;
       }
+      if (opts.accept?.includes(status)) return { status, text: "", url: target };
+      if (status === 403 && (method === "PUT" || method === "DELETE")) {
+        throw new CalDavError(
+          "The calendar server refused the change. The calendar may be read-only.",
+          status,
+        );
+      }
       if (status === 401 || status === 403) {
         throw new CalDavError(
           "The calendar server rejected the credentials. For iCloud, use an app-specific password (appleid.apple.com).",
@@ -244,8 +258,52 @@ export class CalDavClient {
       const text = await response.text();
       if (text.length > MAX_BODY)
         throw new CalDavError("The calendar server response is too large.");
-      return { status, text, url: target };
+      const etag = response.headers.get("etag");
+      return { status, text, url: target, ...(etag ? { etag } : {}) };
     }
+  }
+
+  private objectUrl(calendar: CalDavCalendar, name: string): URL {
+    const base = calendar.url.endsWith("/") ? calendar.url : calendar.url + "/";
+    return this.resolve(encodeURIComponent(name), new URL(base));
+  }
+
+  /** Reads one event resource, or undefined when it does not exist. */
+  async getObject(
+    calendar: CalDavCalendar,
+    name: string,
+  ): Promise<{ data: string; etag?: string } | undefined> {
+    const res = await this.request("GET", this.objectUrl(calendar, name), { accept: [404, 410] });
+    if (res.status === 404 || res.status === 410) return undefined;
+    return { data: res.text, ...(res.etag ? { etag: res.etag } : {}) };
+  }
+
+  /**
+   * Writes one event resource, conditionally: only if absent, or only if it still has `etag`
+   * ("*" = any existing version). Returns false when the condition no longer holds.
+   */
+  async putObject(
+    calendar: CalDavCalendar,
+    name: string,
+    data: string,
+    condition: { ifAbsent: true } | { etag: string },
+  ): Promise<boolean> {
+    const res = await this.request("PUT", this.objectUrl(calendar, name), {
+      body: data,
+      contentType: "text/calendar; charset=utf-8",
+      headers: "etag" in condition ? { "If-Match": condition.etag } : { "If-None-Match": "*" },
+      accept: [412],
+    });
+    return res.status !== 412;
+  }
+
+  /** Deletes one event resource if it still has `etag`. Returns false when it changed. */
+  async deleteObject(calendar: CalDavCalendar, name: string, etag: string): Promise<boolean> {
+    const res = await this.request("DELETE", this.objectUrl(calendar, name), {
+      headers: { "If-Match": etag },
+      accept: [404, 410, 412],
+    });
+    return res.status !== 412;
   }
 
   private async propfind(

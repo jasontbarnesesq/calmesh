@@ -4,6 +4,7 @@ import { Command } from "commander";
 import { ConfigError, loadConfig } from "../config/load.js";
 import { CalDavError, createICloudClient } from "../connectors/icloud.js";
 import { MicrosoftPreviewError, PreviewError, previewRoute } from "./preview.js";
+import { formatResult, syncRules } from "./sync.js";
 
 const DEFAULT_CONFIG = "calmesh.config.yaml";
 
@@ -69,10 +70,20 @@ export function buildProgram(): Command {
 
   program
     .command("sync")
-    .description("run every enabled rule once")
+    .description("run enabled busy-only rules once, writing to iCloud; prints counts only")
+    .argument("[rule-id]", "run only this rule")
     .option("--dry-run", "report changes without writing (overrides config)")
     .option("--live", "write changes (overrides config)")
-    .action(() => notYet("sync", 3));
+    .action(async (ruleId: string | undefined, flags: { dryRun?: boolean; live?: boolean }) => {
+      const { config: path } = program.opts<{ config: string }>();
+      const cfg = await loadConfig(path);
+      if (flags.dryRun && flags.live) throw new PreviewError("Use --dry-run or --live, not both.");
+      const live = flags.live ?? (flags.dryRun ? false : !cfg.dryRun);
+      const results = await syncRules(cfg, { live, ...(ruleId ? { ruleId } : {}) });
+      console.log(live ? "Sync (LIVE):" : "Sync (dry run, nothing written):");
+      for (const result of results) console.log("  " + formatResult(result, live));
+      if (results.some((result) => result.failed)) process.exitCode = 1;
+    });
 
   program
     .command("preview")

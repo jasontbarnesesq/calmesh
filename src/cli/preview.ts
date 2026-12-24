@@ -24,7 +24,7 @@ interface Window {
 }
 
 /** One CalDAV client per iCloud account, so discovery runs once per preview. */
-class ICloudClients {
+export class ICloudClients {
   private readonly clients = new Map<string, CalDavClient>();
   constructor(private readonly options: PreviewOptions) {}
 
@@ -41,7 +41,17 @@ class ICloudClients {
   }
 }
 
-async function readSource(
+/** Start and end of the configured sync window, relative to now. */
+export function configWindow(config: CalmeshConfig): Window {
+  const now = Date.now();
+  const day = 86_400_000;
+  return {
+    start: new Date(now - day * config.window.daysBack).toISOString(),
+    end: new Date(now + day * config.window.daysAhead).toISOString(),
+  };
+}
+
+export async function readSource(
   account: AccountConfig,
   ref: CalendarRef,
   rule: RuleConfig,
@@ -118,12 +128,7 @@ export async function previewRoute(
   const targetAccount = config.accounts.find((account) => account.id === target.account);
   if (!sourceAccount || !targetAccount) throw new PreviewError("Rule references unknown accounts.");
 
-  const now = Date.now();
-  const day = 86_400_000;
-  const window = {
-    start: new Date(now - day * config.window.daysBack).toISOString(),
-    end: new Date(now + day * config.window.daysAhead).toISOString(),
-  };
+  const window = configWindow(config);
   const { mappings } = await new FileMappingStore().load();
   const icloud = new ICloudClients(options);
   const [sourceView] = await Promise.all([

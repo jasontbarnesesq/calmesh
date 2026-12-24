@@ -51,6 +51,23 @@ npm run dev -- preview <rule-id>
 
 Works for busy-only rules from iCloud to Microsoft 365, Microsoft 365 to iCloud, or iCloud to iCloud. It reads both sides and prints counts only. Nothing is written.
 
+## 6. Sync busy blocks into iCloud
+
+> **Try it on a test calendar first.** Create an iCloud calendar named `CalMesh Test`, find its id with `list`, and use that id as the rule's destination. To undo everything, delete that calendar.
+
+```sh
+npm run dev -- sync <rule-id>          # follows dryRun in the config (true by default)
+npm run dev -- sync <rule-id> --live   # writes busy blocks
+```
+
+Leave out the rule id to run every enabled rule. The destination must be iCloud and the rule busy-only; other rules are reported and not run. Output is counts only, and the command exits with an error if any write failed.
+
+- **No duplicates:** each block's file name is derived from its rule and source event, so repeating an interrupted run, or losing `state/mappings.json`, finds the existing block.
+- **Only its own events:** CalMesh confirms it created an event before changing or deleting it, and never overwrites a change made since that check.
+- **No invitations:** attendees are never written, so iCloud has nobody to email.
+- **Blocks you change by hand:** a block you delete or edit stays that way until its source event changes.
+- **Keep `state/mappings.json`:** it records which blocks exist. Without it, CalMesh can't remove a block whose source event is later cancelled.
+
 ## How it reads your calendar
 
 - **Recurring events** are expanded into individual occurrences inside the sync window, with moved and cancelled occurrences applied, like Microsoft 365's calendar view.
@@ -60,5 +77,6 @@ Works for busy-only rules from iCloud to Microsoft 365, Microsoft 365 to iCloud,
 
 ## Not built yet
 
-- Writing busy blocks into iCloud (the next step)
-- Detecting events deleted from iCloud between runs (`sync-collection`)
+- **Removing blocks for deleted events.** An event _marked_ cancelled or changed to "free" has its block removed. An event _deleted_ from the source calendar leaves its block behind for now. Don't rely on live sync day to day until this is built.
+- Removing blocks when a rule is deleted or disabled
+- Testing against a real CalDAV server; tests so far use a simulated iCloud
