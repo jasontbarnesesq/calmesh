@@ -1,5 +1,12 @@
 import type { AccountConfig, CalmeshConfig, RuleConfig } from "../config/schema.js";
-import { planRoute, type CalendarRef, type CanonicalEvent } from "../core/reconcile.js";
+import {
+  planCleanup,
+  planRoute,
+  type CalendarRef,
+  type CopyMapping,
+  type CopyOperation,
+  type SourceView,
+} from "../core/reconcile.js";
 import { FileMappingStore } from "../state/mapping-store.js";
 import {
   getAccessToken,
@@ -58,9 +65,9 @@ export async function readSource(
   window: Window,
   icloud: ICloudClients,
   options: PreviewOptions,
-): Promise<{ events: CanonicalEvent[]; skipped: number }> {
+): Promise<SourceView> {
   if (account.provider === "m365") {
-    const view = await readCalendarView({
+    return readCalendarView({
       account,
       calendar: ref.calendar,
       token: await getAccessToken(account),
@@ -68,7 +75,6 @@ export async function readSource(
       end: window.end,
       readTitles: rule.filters.skipTitleContains.length > 0,
     });
-    return { events: view.events, skipped: view.allDayOrUnknown };
   }
   return readICloudCalendar({
     account,
@@ -78,6 +84,37 @@ export async function readSource(
     end: new Date(window.end),
     ...(options.env ? { env: options.env } : {}),
   });
+}
+
+/** Plans every change for one route, including removal of blocks whose source is gone. */
+export function planView(input: {
+  rule: RuleConfig;
+  source: CalendarRef;
+  target: CalendarRef;
+  view: SourceView;
+  mappings: readonly CopyMapping[];
+  window: Window;
+  allowMassDelete?: boolean;
+}): { operations: CopyOperation[]; held?: string } {
+  const planned = planRoute({
+    ...input,
+    events: input.view.events,
+    cancelled: [],
+    managedSourceIds: new Set(),
+  });
+  const { operations, held } = planCleanup(input);
+  return {
+    operations: [...planned, ...operations],
+    ...(held
+      ? {
+          held:
+            `${held.count} removal(s) HELD: ` +
+            (held.reason === "incomplete"
+              ? "part of the source calendar could not be read"
+              : "most source events disappeared at once. If you deleted them, run sync with --allow-mass-delete"),
+        }
+      : {}),
+  };
 }
 
 /** Confirms the destination calendar exists and is readable, without reading its events. */
@@ -135,16 +172,21 @@ export async function previewRoute(
     readSource(sourceAccount, source, rule, window, icloud, options),
     probeTarget(targetAccount, target, window, icloud),
   ]);
-  const operations = planRoute({
+  const { operations, held } = planView({
     rule,
     source,
     target,
-    events: sourceView.events,
-    cancelled: [],
+    view: sourceView,
     mappings,
-    managedSourceIds: new Set(),
+    window,
   });
-  const counts = { create: 0, update: 0, delete: 0, skipped: sourceView.skipped };
+  const counts = {
+    create: 0,
+    update: 0,
+    delete: 0,
+    skipped: sourceView.skipped,
+    ...(held ? { held } : {}),
+  };
   for (const operation of operations) counts[operation.kind]++;
   return counts;
 }

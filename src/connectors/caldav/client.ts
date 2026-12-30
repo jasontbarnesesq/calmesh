@@ -85,6 +85,8 @@ function firstHref(node: unknown): string | undefined {
 interface DavResponse {
   href: string;
   prop: XmlNode;
+  /** Error status for the whole resource, e.g. 507 when results were truncated. */
+  error?: number;
 }
 
 /** Returns each <response> with the properties from its 2xx propstat. */
@@ -95,8 +97,10 @@ function parseMultistatus(xml: string): DavResponse[] {
   } catch {
     throw new CalDavError("The calendar server returned malformed XML.");
   }
+  // An empty <multistatus/> (a calendar with no events) parses to "".
   const multistatus = doc.multistatus as XmlNode | undefined;
-  if (!multistatus) throw new CalDavError("The calendar server returned an unexpected response.");
+  if (multistatus === undefined)
+    throw new CalDavError("The calendar server returned an unexpected response.");
   const out: DavResponse[] = [];
   for (const r of (multistatus.response as XmlNode[] | undefined) ?? []) {
     const href = Array.isArray(r.href) ? textOf(r.href[0]) : undefined;
@@ -107,7 +111,8 @@ function parseMultistatus(xml: string): DavResponse[] {
       if (!/\s2\d\d\s/.test(status + " ")) continue;
       Object.assign(prop, ps.prop as XmlNode);
     }
-    out.push({ href, prop });
+    const status = Number(/\s(\d{3})(?:\s|$)/.exec(textOf(r.status) ?? "")?.[1] ?? 200);
+    out.push({ href, prop, ...(status >= 300 ? { error: status } : {}) });
   }
   return out;
 }
@@ -432,7 +437,11 @@ export class CalDavClient {
     }
   }
 
-  /** Fetches every event resource overlapping [start, end). */
+  /**
+   * Fetches every event resource overlapping [start, end). An entry the server listed but
+   * did not return (or a truncated result) comes back with empty data, so callers can tell
+   * "unreadable" from "deleted".
+   */
   async queryEvents(calendar: CalDavCalendar, start: Date, end: Date): Promise<CalendarObject[]> {
     const url = this.resolve(calendar.url, this.server);
     const body =
@@ -444,9 +453,13 @@ export class CalDavClient {
     const res = await this.request("REPORT", url, { depth: "1", body });
     const objects: CalendarObject[] = [];
     for (const r of parseMultistatus(res.text)) {
-      const data = textOf(r.prop["calendar-data"]);
-      if (!data) continue;
-      const obj: CalendarObject = { href: this.resolve(r.href, res.url).href, data };
+      const href = this.resolve(r.href, res.url).href;
+      const data = textOf(r.prop["calendar-data"]) ?? "";
+      if (!data) {
+        // Deleted while the server was answering, or the calendar listing itself.
+        if (r.error === 404 || (!r.error && href === url.href)) continue;
+      }
+      const obj: CalendarObject = { href, data };
       const etag = textOf(r.prop.getetag);
       if (etag) obj.etag = etag;
       objects.push(obj);

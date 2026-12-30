@@ -13,6 +13,12 @@ const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.ur
   version: string;
 };
 
+interface SyncFlags {
+  dryRun?: boolean;
+  live?: boolean;
+  allowMassDelete?: boolean;
+}
+
 function notYet(what: string, phase: number): never {
   console.error(
     `${what} is not implemented yet (planned for Phase ${phase}, see docs/WORK_PLAN.md).`,
@@ -74,15 +80,23 @@ export function buildProgram(): Command {
     .argument("[rule-id]", "run only this rule")
     .option("--dry-run", "report changes without writing (overrides config)")
     .option("--live", "write changes (overrides config)")
-    .action(async (ruleId: string | undefined, flags: { dryRun?: boolean; live?: boolean }) => {
+    .option(
+      "--allow-mass-delete",
+      "remove blocks even if most of a rule's source events disappeared at once",
+    )
+    .action(async (ruleId: string | undefined, flags: SyncFlags) => {
       const { config: path } = program.opts<{ config: string }>();
       const cfg = await loadConfig(path);
       if (flags.dryRun && flags.live) throw new PreviewError("Use --dry-run or --live, not both.");
       const live = flags.live ?? (flags.dryRun ? false : !cfg.dryRun);
-      const results = await syncRules(cfg, { live, ...(ruleId ? { ruleId } : {}) });
+      const results = await syncRules(cfg, {
+        live,
+        allowMassDelete: flags.allowMassDelete ?? false,
+        ...(ruleId ? { ruleId } : {}),
+      });
       console.log(live ? "Sync (LIVE):" : "Sync (dry run, nothing written):");
       for (const result of results) console.log("  " + formatResult(result, live));
-      if (results.some((result) => result.failed)) process.exitCode = 1;
+      if (results.some((result) => result.failed || result.held)) process.exitCode = 1;
     });
 
   program
@@ -93,7 +107,7 @@ export function buildProgram(): Command {
       const { config: path } = program.opts<{ config: string }>();
       const counts = await previewRoute(await loadConfig(path), ruleId);
       console.log(
-        `Preview: ${counts.create} create, ${counts.update} update, ${counts.delete} delete, ${counts.skipped} skipped (unsupported or unreadable).`,
+        `Preview: ${counts.create} create, ${counts.update} update, ${counts.delete} delete, ${counts.skipped} skipped (unsupported or unreadable)${counts.held ? "; " + counts.held : ""}.`,
       );
     });
 

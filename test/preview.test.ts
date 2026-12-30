@@ -59,6 +59,22 @@ it("previews across accounts with GET requests and keeps subjects out of request
   ).toContain("Bearer target-test-token");
 });
 
+it("identifies Microsoft events it can't read, so their blocks are kept", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ value: [row, { ...row, id: "all-day", isAllDay: true }] }),
+  );
+  const view = await readCalendarView({
+    account,
+    calendar: "primary",
+    start,
+    end,
+    token: "test",
+    readTitles: false,
+  });
+  expect(view).toMatchObject({ skipped: 1, unreadable: ["all-day"], complete: true });
+  expect(view.events.map((e) => e.id)).toEqual(["example"]);
+});
+
 it("never forwards a bearer token to a different pagination origin", async () => {
   const request = vi.fn(async () =>
     Response.json({ value: [], "@odata.nextLink": "https://example.com/page" }),

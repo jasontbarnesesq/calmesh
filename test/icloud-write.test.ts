@@ -189,6 +189,12 @@ describe("applyOperations", () => {
       key: key(i),
       event: copy,
       digest: key(i),
+      origin: {
+        route: key(0),
+        source: key(i),
+        start: "2026-12-10T15:00:00.000Z",
+        end: "2026-12-10T16:00:00.000Z",
+      },
     }));
   const writer = (create: (key: string) => void): CopyWriter => ({
     create: async (k) => (create(k), { targetId: k }),
@@ -301,6 +307,73 @@ describe("syncRules", () => {
     expect((await run(true))[0]).toMatchObject({ create: 0, update: 1, delete: 1, failed: 0 });
     expect(server.objects.size).toBe(1);
     expect([...server.objects.values()][0]!.data).toContain("DTSTART:20261210T160000Z");
+  });
+
+  it("removes the block of an event deleted at the source, and reports it first in a dry run", async () => {
+    const { server, run } = setup();
+    server.source.events = [sourceEvent("one", 15), sourceEvent("two", 18)];
+    await run(true);
+    server.source.events = [sourceEvent("two", 18)];
+    expect((await run(false))[0]).toMatchObject({ create: 0, update: 0, delete: 1 });
+    expect(server.objects.size).toBe(2);
+    expect((await run(true))[0]).toMatchObject({ delete: 1, failed: 0 });
+    expect([...server.objects.values()].map((o) => o.data).join()).toContain(
+      "DTSTART:20261210T180000Z",
+    );
+    expect(server.objects.size).toBe(1);
+    expect((await store.load()).mappings).toHaveLength(1);
+    expect((await run(true))[0]).toMatchObject({ create: 0, update: 0, delete: 0 });
+  });
+
+  it("removes one deleted occurrence of a recurring event", async () => {
+    const { server, run } = setup();
+    server.source.events = [sourceEvent("daily", 15, "RRULE:FREQ=DAILY;COUNT=3")];
+    expect((await run(true))[0]).toMatchObject({ create: 3 });
+    server.source.events = [
+      sourceEvent("daily", 15, "RRULE:FREQ=DAILY;COUNT=3", "EXDATE:20261211T150000Z"),
+    ];
+    expect((await run(true))[0]).toMatchObject({ create: 0, update: 0, delete: 1 });
+    expect(server.objects.size).toBe(2);
+  });
+
+  it("keeps blocks as history once their events age out of the window", async () => {
+    const { server, run } = setup();
+    server.source.events = [sourceEvent("one", 15)];
+    await run(true);
+    vi.setSystemTime(new Date("2027-01-15T00:00:00Z"));
+    expect((await run(true))[0]).toMatchObject({ delete: 0, failed: 0 });
+    expect(server.objects.size).toBe(1);
+  });
+
+  it("removes nothing when the source can't be fully read", async () => {
+    const { server, run } = setup();
+    server.source.events = [sourceEvent("one", 15)];
+    await run(true);
+    server.source.events = [""];
+    const [result] = await run(true);
+    expect(result).toMatchObject({ delete: 0, unreadable: 1 });
+    expect(formatResult(result!, true)).toContain("1 removal(s) HELD: part of the source");
+    expect(server.objects.size).toBe(1);
+  });
+
+  it("holds removal when the whole source empties at once, until allowed", async () => {
+    const { server, run } = setup();
+    server.source.events = [10, 11, 12, 13, 14, 15].map((h) => sourceEvent("e" + h, h));
+    await run(true);
+    server.source.events = [];
+    const [held] = await run(true);
+    expect(held).toMatchObject({ delete: 0, failed: 0 });
+    expect(formatResult(held!, true)).toContain("--allow-mass-delete");
+    expect(server.objects.size).toBe(6);
+    const [allowed] = await syncRules(mirror, {
+      live: true,
+      allowMassDelete: true,
+      env,
+      store,
+      fetch: server.fetchImpl,
+    });
+    expect(allowed).toMatchObject({ delete: 6, failed: 0 });
+    expect(server.objects.size).toBe(0);
   });
 
   it("does not duplicate blocks when the mapping file is lost", async () => {

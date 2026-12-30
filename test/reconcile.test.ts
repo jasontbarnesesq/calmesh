@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { FileMappingStore } from "../src/state/mapping-store.js";
 import { describe, expect, it } from "vitest";
 import { configSchema } from "../src/config/schema.js";
-import { planRoute, type CanonicalEvent } from "../src/core/reconcile.js";
+import {
+  planCleanup,
+  planRoute,
+  type CanonicalEvent,
+  type CopyMapping,
+  type CopyOperation,
+  type SourceView,
+} from "../src/core/reconcile.js";
 
 const source = { account: "work", calendar: "primary" };
 const target = { account: "personal", calendar: "primary" };
@@ -41,6 +48,13 @@ const input = {
   managedSourceIds: new Set<string>(),
 };
 
+/** The mapping saved after a planned create is confirmed. */
+function saved(operation: CopyOperation | undefined, targetId = "copy"): CopyMapping {
+  if (operation?.kind !== "create") throw new Error("Expected a create");
+  const { key, digest, origin } = operation;
+  return { key, digest, origin, targetId };
+}
+
 describe("reconciliation", () => {
   it.each(["busy", "title", "full"] as const)("projects %s privacy", (privacy) => {
     const [operation] = planRoute({ ...input, rule: { ...rule, privacy } });
@@ -55,7 +69,7 @@ describe("reconciliation", () => {
   it("plans updates and explicit deletes, and retains copies for omitted source rows", () => {
     const [created] = planRoute(input);
     if (created?.kind !== "create") throw new Error("Expected a create");
-    const mappings = [{ key: created.key, digest: created.digest, targetId: "copy" }];
+    const mappings = [saved(created)];
     expect(planRoute({ ...input, mappings })).toEqual([]);
     expect(planRoute({ ...input, mappings, events: [] })).toEqual([]);
     expect(
@@ -175,7 +189,7 @@ describe("route filters", () => {
       const [created] = planRoute({ ...input, events: [baseline] });
       if (created?.kind !== "create") throw new Error("Expected a create");
       const changedRule = { ...rule, filters: { ...rule.filters, ...filters } };
-      const mappings = [{ key: created.key, digest: created.digest, targetId: "copy" }];
+      const mappings = [saved(created)];
       const events = [{ ...baseline, ...change }];
       const operations = planRoute({ ...input, rule: changedRule, mappings, events });
       if (copies) {
@@ -198,10 +212,7 @@ it("replans against saved copies after a restart and cancels a single occurrence
     const operations = planRoute({ ...input, events });
     await store.save({
       ...(await store.load()),
-      mappings: operations.map((operation, index) => {
-        if (operation.kind !== "create") throw new Error("Expected a create");
-        return { key: operation.key, digest: operation.digest, targetId: "copy-" + index };
-      }),
+      mappings: operations.map((operation, index) => saved(operation, "copy-" + index)),
     });
 
     const { mappings } = await new FileMappingStore(path).load();
@@ -217,4 +228,122 @@ it("replans against saved copies after a restart and cancels a single occurrence
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+describe("cleanup of copies whose source event is gone", () => {
+  const window = { start: "2026-12-01T00:00:00Z", end: "2027-03-01T00:00:00Z" };
+  const at = (id: string, start: string, end: string, occurrence?: string): CanonicalEvent => ({
+    ...event,
+    id,
+    time: { kind: "instant", start, end, timeZone: "UTC" },
+    ...(occurrence ? { occurrence } : {}),
+  });
+  const timed = (id: string, day = "2026-12-10") => at(id, day + "T15:00:00Z", day + "T16:00:00Z");
+  const allDay = (id: string, start: string, end: string): CanonicalEvent => ({
+    ...event,
+    id,
+    time: { kind: "date", start, end },
+  });
+  const copies = (events: CanonicalEvent[]) =>
+    planRoute({ ...input, events }).map((operation, i) => saved(operation, "copy-" + i));
+  const view = (events: CanonicalEvent[], extra: Partial<SourceView> = {}): SourceView => ({
+    events,
+    skipped: 0,
+    unreadable: [],
+    complete: true,
+    ...extra,
+  });
+  const plan = (
+    before: CanonicalEvent[],
+    after: SourceView,
+    extra: Partial<Parameters<typeof planCleanup>[0]> = {},
+  ) =>
+    planCleanup({ rule, source, target, view: after, mappings: copies(before), window, ...extra });
+  const removed = (result: ReturnType<typeof planCleanup>) =>
+    result.operations.map((o) => (o.kind === "delete" ? o.targetId : o.kind));
+  const many = (n: number) => Array.from({ length: n }, (_, i) => timed("e" + i));
+
+  it("removes only the missing event's copy", () => {
+    expect(removed(plan([timed("a"), timed("b")], view([timed("a")])))).toEqual(["copy-1"]);
+    expect(plan([timed("a")], view([timed("a")]))).toEqual({ operations: [] });
+  });
+
+  it("removes one deleted occurrence and keeps the rest of the series", () => {
+    const first = at("s", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z", "2026-12-07T15:00:00Z");
+    const second = at("s", "2026-12-14T15:00:00Z", "2026-12-14T16:00:00Z", "2026-12-14T15:00:00Z");
+    expect(removed(plan([first, second], view([first])))).toEqual(["copy-1"]);
+  });
+
+  it("keeps copies outside the window, where the read proves nothing", () => {
+    const events = [
+      timed("past", "2026-11-20"),
+      timed("future", "2027-04-01"),
+      at("ends-at-start", "2026-11-30T23:00:00Z", window.start),
+      at("starts-at-end", window.end, "2027-03-01T01:00:00Z"),
+    ];
+    // Overlaps the window by minutes, so the read must have included it.
+    const overlapping = at("overlap", "2026-11-30T23:00:00Z", "2026-12-01T00:30:00Z");
+    expect(removed(plan([...events, overlapping], view([])))).toEqual(["copy-4"]);
+    expect(removed(plan([allDay("day", "2026-12-24", "2026-12-26")], view([])))).toEqual([
+      "copy-0",
+    ]);
+  });
+
+  it("keeps all-day copies at the window edges, where time zones make the read ambiguous", () => {
+    const events = [
+      allDay("starting", "2026-12-01", "2026-12-02"),
+      allDay("ending", "2027-03-01", "2027-03-02"),
+      allDay("inside", "2026-12-02", "2026-12-03"),
+    ];
+    const midday = { start: "2026-12-01T18:00:00Z", end: "2027-03-01T06:00:00Z" };
+    expect(removed(plan(events, view([]), { window: midday }))).toEqual(["copy-2"]);
+  });
+
+  it("keeps copies of events that exist but could not be read", () => {
+    const result = plan([timed("a"), timed("b")], view([], { unreadable: ["a"], skipped: 1 }));
+    expect(removed(result)).toEqual(["copy-1"]);
+  });
+
+  it("holds removals when an unidentified event could not be read", () => {
+    expect(plan([timed("a")], view([], { complete: false, skipped: 1 }))).toEqual({
+      operations: [],
+      held: { count: 1, reason: "incomplete" },
+    });
+    expect(plan([timed("a")], view([timed("a")], { complete: false }))).toEqual({
+      operations: [],
+    });
+  });
+
+  it("holds a sudden mass disappearance unless allowed", () => {
+    expect(plan(many(6), view([]))).toEqual({
+      operations: [],
+      held: { count: 6, reason: "mass" },
+    });
+    expect(removed(plan(many(6), view([]), { allowMassDelete: true }))).toHaveLength(6);
+    expect(removed(plan(many(5), view([])))).toHaveLength(5);
+    // Six of twelve is not more than half.
+    expect(removed(plan(many(12), view(many(12).slice(6))))).toHaveLength(6);
+  });
+
+  it("does not hold a retimed or deleted long series", () => {
+    const series = (hour: string) =>
+      Array.from({ length: 20 }, (_, i) => {
+        const day = "2026-12-" + String(i + 5).padStart(2, "0");
+        const start = `${day}T${hour}:00:00Z`;
+        return at("series", start, `${day}T${hour}:30:00Z`, start);
+      });
+    expect(removed(plan(series("15"), view(series("16"))))).toHaveLength(20);
+    expect(removed(plan(series("15"), view([])))).toHaveLength(20);
+  });
+
+  it("never touches another route's copies or a disabled rule's", () => {
+    const other = { account: "work", calendar: "second" };
+    const twoSources = { ...rule, from: [source, other] };
+    expect(plan([timed("a")], view([]), { rule: twoSources, source: other }).operations).toEqual(
+      [],
+    );
+    expect(plan([timed("a")], view([]), { rule: { ...rule, enabled: false } }).operations).toEqual(
+      [],
+    );
+  });
 });

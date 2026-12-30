@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AccountConfig } from "../config/schema.js";
-import type { CanonicalEvent } from "../core/reconcile.js";
+import type { CanonicalEvent, SourceView } from "../core/reconcile.js";
 
 type MicrosoftAccount = Extract<AccountConfig, { provider: "m365" }>;
 const graphOrigin = "https://graph.microsoft.com";
@@ -96,7 +96,7 @@ export async function readCalendarView(input: {
   end: string;
   readTitles: boolean;
   probe?: boolean;
-}): Promise<{ events: CanonicalEvent[]; allDayOrUnknown: number }> {
+}): Promise<SourceView> {
   const user =
     input.account.auth === "app" ? "/users/" + encodeURIComponent(input.account.mailbox!) : "/me";
   const calendar =
@@ -115,11 +115,11 @@ export async function readCalendarView(input: {
   if (url.pathname !== path) throw new MicrosoftPreviewError("Invalid calendar path.");
   if (input.probe) {
     await readJson(url, { headers });
-    return { events: [], allDayOrUnknown: 0 };
+    return { events: [], skipped: 0, unreadable: [], complete: true };
   }
 
   const events: CanonicalEvent[] = [];
-  let allDayOrUnknown = 0;
+  const unreadable: string[] = [];
   const visited = new Set<string>();
   let next: URL | undefined = url;
   while (next) {
@@ -151,7 +151,7 @@ export async function readCalendarView(input: {
         continue;
       }
       if (row.isAllDay || row.showAs === "unknown") {
-        allDayOrUnknown++;
+        unreadable.push(row.id);
         continue;
       }
       const start = row.start.dateTime + "Z";
@@ -181,5 +181,6 @@ export async function readCalendarView(input: {
       throw new MicrosoftPreviewError("Microsoft returned an invalid calendar page link.");
     }
   }
-  return { events, allDayOrUnknown };
+  // Every page was read (any failure above throws), so a missing event really is absent.
+  return { events, skipped: unreadable.length, unreadable, complete: true };
 }

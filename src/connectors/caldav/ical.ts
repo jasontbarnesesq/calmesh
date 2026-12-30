@@ -1,5 +1,5 @@
 import ICAL from "ical.js";
-import type { CanonicalEvent, EventTime } from "../../core/reconcile.js";
+import type { CanonicalEvent, EventTime, SourceView } from "../../core/reconcile.js";
 import { isIanaZone, wallTimeToUtc } from "./timezone.js";
 
 /** iCalendar property CalMesh stamps on every copy it writes (loop prevention). */
@@ -31,10 +31,15 @@ export interface ParseOptions {
   maxOccurrences?: number;
 }
 
-export interface ParseResult {
-  events: CanonicalEvent[];
-  /** VEVENTs or occurrences that could not be read safely (floating times, bad data). */
-  skipped: number;
+/** `skipped` counts VEVENTs or occurrences not safe to read (floating times, bad data). */
+export type ParseResult = SourceView;
+
+/** Best-effort UIDs from text that is not valid iCalendar. */
+function rawUids(ics: string): string[] {
+  const unfolded = ics.replace(/\r?\n[ \t]/g, "");
+  return [...unfolded.matchAll(/^UID(?:;[^:\r\n]*)?:(.+?)\r?$/gim)].map((m) =>
+    m[1]!.replace(/\\([\\;,])/g, "$1"),
+  );
 }
 
 type Instant = { ms: number; zone: string };
@@ -213,13 +218,22 @@ function ownTime(c: ICAL.Component): EventTime | null {
 export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResult {
   const owners = new Set((opts.ownerEmails ?? []).map((e) => e.toLowerCase()));
   const maxOccurrences = opts.maxOccurrences ?? 20_000;
-  const result: ParseResult = { events: [], skipped: 0 };
+  const result: ParseResult = { events: [], skipped: 0, unreadable: [], complete: true };
+  const skip = (uid: string | undefined) => {
+    result.skipped++;
+    if (uid === undefined) result.complete = false;
+    else result.unreadable.push(uid);
+  };
 
   let root: ICAL.Component;
   try {
     root = new ICAL.Component(ICAL.parse(ics));
+    // Empty or concatenated input parses without an error but isn't one calendar.
+    if (root.name !== "vcalendar") throw new Error("Not a calendar");
   } catch {
-    result.skipped++;
+    const uids = rawUids(ics);
+    skip(uids[0]);
+    result.unreadable.push(...uids.slice(1));
     return result;
   }
 
@@ -238,7 +252,7 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
     for (const vevent of root.getAllSubcomponents("vevent")) {
       const uid = text(vevent, "uid");
       if (!uid) {
-        result.skipped++;
+        skip(undefined);
         continue;
       }
       byUid.set(uid, [...(byUid.get(uid) ?? []), vevent]);
@@ -248,14 +262,14 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
       const masters = components.filter((c) => !c.hasProperty("recurrence-id"));
       const overrides = components.filter((c) => c.hasProperty("recurrence-id"));
       const master = masters[0];
-      if (masters.length > 1) result.skipped += masters.length - 1;
+      for (let extra = 1; extra < masters.length; extra++) skip(uid);
 
       if (!master || (!master.hasProperty("rrule") && !master.hasProperty("rdate"))) {
         // Single event, or an invitation to individual occurrences only.
         for (const c of master ? [master] : overrides) {
           const time = ownTime(c);
           if (!time) {
-            result.skipped++;
+            skip(uid);
             continue;
           }
           if (!inWindow(time, opts)) continue;
@@ -267,7 +281,7 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
             const rid = c.getFirstProperty("recurrence-id")!;
             const key = occurrenceKey(rid.getFirstValue() as ICAL.Time, tzidOf(rid));
             if (!key) {
-              result.skipped++;
+              skip(uid);
               continue;
             }
             base.occurrence = key;
@@ -286,12 +300,12 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
       let count = 0;
       for (let next = iterator.next(); next; next = iterator.next()) {
         if (++count > maxOccurrences) {
-          result.skipped++;
+          skip(uid);
           break;
         }
         const key = occurrenceKey(next, startTz);
         if (!key) {
-          result.skipped++;
+          skip(uid);
           break;
         }
         if (Date.parse(next.isDate ? key + "T00:00:00Z" : key) >= stopAfter) break;
@@ -307,7 +321,7 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
         const time = eventTime(details.startDate, details.endDate, itemStart, itemEnd);
         emitted.add(key);
         if (!time) {
-          result.skipped++;
+          skip(uid);
           continue;
         }
         if (!inWindow(time, opts)) continue;
@@ -320,9 +334,13 @@ export function parseCalendarObject(ics: string, opts: ParseOptions): ParseResul
       for (const c of overrides) {
         const rid = c.getFirstProperty("recurrence-id")!;
         const key = occurrenceKey(rid.getFirstValue() as ICAL.Time, tzidOf(rid));
-        if (!key || emitted.has(key)) continue;
+        if (key && emitted.has(key)) continue;
         const time = ownTime(c);
-        if (!time || !inWindow(time, opts)) continue;
+        if (!key || !time) {
+          skip(uid);
+          continue;
+        }
+        if (!inWindow(time, opts)) continue;
         result.events.push(describe(c, { id: uid, occurrence: key, time }, owners));
       }
     }

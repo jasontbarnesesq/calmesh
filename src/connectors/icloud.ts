@@ -1,6 +1,6 @@
 import type { AccountConfig } from "../config/schema.js";
 import type { CopyWriter } from "../core/apply.js";
-import type { CanonicalEvent, EventCopy } from "../core/reconcile.js";
+import type { CanonicalEvent, EventCopy, SourceView } from "../core/reconcile.js";
 import { buildCopy } from "./caldav/build.js";
 import { CalDavClient, CalDavError, type CalDavCalendar } from "./caldav/client.js";
 import { copyUid, hasUid, parseCalendarObject } from "./caldav/ical.js";
@@ -52,13 +52,15 @@ export async function readICloudCalendar(input: {
   start: Date;
   end: Date;
   env?: NodeJS.ProcessEnv;
-}): Promise<{ events: CanonicalEvent[]; skipped: number }> {
+}): Promise<SourceView> {
   const calendar = await input.client.findCalendar(input.calendar);
   const objects = await input.client.queryEvents(calendar, input.start, input.end);
   const owners = ownerEmails(input.account, input.env ?? process.env);
   const events: CanonicalEvent[] = [];
   const seen = new Set<string>();
+  const unreadable: string[] = [];
   let skipped = 0;
+  let complete = true;
   for (const object of objects) {
     const parsed = parseCalendarObject(object.data, {
       windowStart: input.start,
@@ -66,6 +68,8 @@ export async function readICloudCalendar(input: {
       ownerEmails: owners,
     });
     skipped += parsed.skipped;
+    unreadable.push(...parsed.unreadable);
+    complete &&= parsed.complete;
     for (const event of parsed.events) {
       // The same UID in two resources is invalid CalDAV; keep the first and count the rest.
       const key = JSON.stringify([event.id, event.occurrence ?? null]);
@@ -77,7 +81,7 @@ export async function readICloudCalendar(input: {
       events.push(event);
     }
   }
-  return { events, skipped };
+  return { events, skipped, unreadable, complete };
 }
 
 const MAX_CONFLICT_RETRIES = 3;

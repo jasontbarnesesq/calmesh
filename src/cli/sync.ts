@@ -1,12 +1,13 @@
 import type { AccountConfig, CalmeshConfig, RuleConfig } from "../config/schema.js";
 import { applyOperations } from "../core/apply.js";
-import { planRoute, type CalendarRef } from "../core/reconcile.js";
+import type { CalendarRef } from "../core/reconcile.js";
 import { CalDavError, ICloudCopyWriter } from "../connectors/icloud.js";
 import { MicrosoftPreviewError } from "../connectors/microsoft.js";
 import { FileMappingStore, type MappingStore } from "../state/mapping-store.js";
 import {
   configWindow,
   ICloudClients,
+  planView,
   PreviewError,
   readSource,
   type PreviewOptions,
@@ -16,6 +17,8 @@ export interface SyncOptions extends PreviewOptions {
   live: boolean;
   /** Run only this rule. */
   ruleId?: string;
+  /** Remove blocks even when most of a route's source events disappeared at once. */
+  allowMassDelete?: boolean;
   store?: MappingStore;
 }
 
@@ -31,6 +34,8 @@ export interface RouteResult {
   unreadable: number;
   failed: number;
   notAttempted: number;
+  /** Removals not made because the source read didn't prove the events were deleted. */
+  held?: string;
   /** Safe to print: connector messages never contain event details or credentials. */
   error?: string;
 }
@@ -107,15 +112,16 @@ async function syncRoute(
     const view = await readSource(sourceAccount, source, rule, window, icloud, options);
     result.unreadable = view.skipped;
     const { mappings } = await store.load();
-    const operations = planRoute({
+    const { operations, held } = planView({
       rule,
       source,
       target,
-      events: view.events,
-      cancelled: [],
+      view,
       mappings,
-      managedSourceIds: new Set(),
+      window,
+      allowMassDelete: options.allowMassDelete ?? false,
     });
+    if (held) result.held = held;
     if (!options.live) {
       for (const operation of operations) result[operation.kind]++;
       return result;
@@ -149,5 +155,6 @@ export function formatResult(r: RouteResult, live: boolean): string {
     `${r.unreadable} source event(s) skipped`;
   if (r.failed) line += `; ${r.failed} FAILED`;
   if (r.notAttempted) line += `, ${r.notAttempted} not attempted`;
+  if (r.held) line += `; ${r.held}`;
   return line + "." + (r.error ? ` ${r.error}` : "");
 }

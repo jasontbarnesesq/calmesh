@@ -7,7 +7,17 @@ import { FileMappingStore } from "../src/state/mapping-store.js";
 let directory: string;
 let path: string;
 let store: FileMappingStore;
-const mapping = { key: "a".repeat(64), digest: "b".repeat(64), targetId: "test-copy" };
+const mapping = {
+  key: "a".repeat(64),
+  digest: "b".repeat(64),
+  targetId: "test-copy",
+  origin: {
+    route: "c".repeat(64),
+    source: "d".repeat(64),
+    start: "2026-12-24",
+    end: "2026-12-26",
+  },
+};
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "calmesh-test-"));
@@ -53,7 +63,7 @@ it("allows one writer for a shared revision", async () => {
   expect(await store.load()).toEqual(winners[0]?.value);
 });
 
-it.each(["{", '{"version":2,"mappings":[]}', '{"version":1,"mappings":[null]}'])(
+it.each(["{", '{"version":3,"mappings":[]}', '{"version":2,"mappings":[null]}'])(
   "preserves invalid mapping content %s",
   async (content) => {
     await writeFile(path, content);

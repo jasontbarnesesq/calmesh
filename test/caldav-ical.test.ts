@@ -225,8 +225,25 @@ describe("parseCalendarObject", () => {
         ),
         window,
       ),
-    ).toEqual({ events: [], skipped: 2 });
-    expect(parseCalendarObject("not a calendar", window)).toEqual({ events: [], skipped: 1 });
+    ).toEqual({ events: [], skipped: 2, unreadable: ["floating"], complete: false });
+    for (const data of ["not a calendar", ""]) {
+      expect(parseCalendarObject(data, window)).toEqual({
+        events: [],
+        skipped: 1,
+        unreadable: [],
+        complete: false,
+      });
+    }
+  });
+
+  it("still identifies an event whose data is malformed", () => {
+    const broken = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:long-\r\n name\\,1\r\nbroken line\r\n";
+    expect(parseCalendarObject(broken, window)).toEqual({
+      events: [],
+      skipped: 1,
+      unreadable: ["long-name,1"],
+      complete: true,
+    });
   });
 
   it("caps runaway series", () => {

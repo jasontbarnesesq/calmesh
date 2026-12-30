@@ -59,7 +59,12 @@ export async function applyOperations(input: {
           op.kind === "create"
             ? await writer.create(op.key, op.event)
             : await writer.update(op.key, op.targetId, op.event);
-        mappings.set(op.key, { key: op.key, targetId, digest: op.digest });
+        mappings.set(op.key, {
+          key: op.key,
+          targetId,
+          digest: op.digest,
+          origin: op.origin,
+        });
       }
     } catch (error) {
       result.failed++;

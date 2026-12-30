@@ -4,7 +4,7 @@
 
 **Goal:** keep calendars in **Microsoft 365 (one or more tenants)** and **iCloud** in sync. Apple Calendar on Mac, iPhone and iPad shows iCloud, Google and Exchange accounts, so syncing those sources covers Apple Calendar too.
 
-**Status:** Phases 1–2 done; Phase 3 started (M365 read-only preview); Phase 5 in progress (iCloud reads and busy-block writes; deletion detection and live testing remain) · Repo created 2026-11-28 · Local path `C:\dev\calmesh`
+**Status:** Phases 1–2 done; Phase 3 started (M365 read-only preview); Phase 5 in progress (iCloud reads, busy-block writes and deletion cleanup; live testing remains) · Repo created 2026-11-28 · Local path `C:\dev\calmesh`
 
 ---
 
@@ -185,7 +185,7 @@ Verify a busy-only preview and live copies between two Microsoft tenants.
 - [x] Read events in the window; iCloud works as a `preview` source or destination
 - [x] iCalendar build and writes: `PUT` with `If-Match`/`If-None-Match`, `DELETE`, `X-CALMESH-SOURCE` marker
 - [x] `calmesh sync` for busy-only rules into iCloud (dry run by default)
-- [ ] Remove blocks whose source event was deleted (needed before daily use)
+- [x] Remove blocks whose source event was deleted; hold removals after a partial read or mass disappearance
 - [x] Recorded-response tests modeled on iCloud (partition hosts, credential safety, retries)
 - [ ] Integration tests against Radicale, then live iCloud
 - **Done when:** iCloud and M365 sync, and events appear correctly in Apple Calendar on Mac and iPhone.

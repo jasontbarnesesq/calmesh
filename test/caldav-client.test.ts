@@ -62,6 +62,27 @@ describe("CalDavClient", () => {
     expect(report.body).toContain('start="20261201T000000Z" end="20270101T000000Z"');
   });
 
+  it("reports entries the server did not return, but not deleted ones or the calendar itself", async () => {
+    const path = "/1234567/calendars/home/";
+    const failed = (name: string, status: string) =>
+      `<response><href>${path}${name}</href><status>HTTP/1.1 ${status}</status></response>`;
+    const query = async (body: string) => {
+      const c = client(
+        routes({
+          [`REPORT https://p52-caldav.icloud.com${path}`]: () =>
+            new Response(multistatus(body), { status: 207 }),
+        }).fetchImpl,
+      );
+      const objects = await c.queryEvents(await c.findCalendar("home"), new Date(0), new Date(1));
+      return objects.map((o) => o.data);
+    };
+    expect(await query(ok(path, "<getetag/>") + failed("gone.ics", "404 Not Found"))).toEqual([]);
+    expect(await query("")).toEqual([]);
+    expect(await query(failed("", "507 Insufficient Storage"))).toEqual([""]);
+    expect(await query(failed("bad.ics", "500 Internal Server Error"))).toEqual([""]);
+    expect(await query(ok(path + "no-data.ics", "<getetag>1</getetag>"))).toEqual([""]);
+  });
+
   it("refuses to send credentials to a host named in a response", async () => {
     const { fetchImpl, calls } = routes({
       [`PROPFIND ${ROOT}`]: () =>

@@ -5,11 +5,15 @@ import { z } from "zod";
 import type { CopyMapping } from "../core/reconcile.js";
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
+const origin = z.strictObject({ route: hash, source: hash, start: time, end: time });
 const snapshotSchema = z
   .strictObject({
-    version: z.literal(1),
+    version: z.literal(2),
     revision: z.string().uuid(),
-    mappings: z.array(z.strictObject({ key: hash, digest: hash, targetId: z.string().min(1) })),
+    mappings: z.array(
+      z.strictObject({ key: hash, digest: hash, targetId: z.string().min(1), origin }),
+    ),
   })
   .refine(({ mappings }) => new Set(mappings.map(({ key }) => key)).size === mappings.length);
 
@@ -50,7 +54,7 @@ export class FileMappingStore implements MappingStore {
   /** Saves mappings after confirmed destination writes using the revision returned by load. */
   async save(snapshot: MappingSnapshot): Promise<MappingSnapshot> {
     const next = snapshotSchema.safeParse({
-      version: 1,
+      version: 2,
       revision: randomUUID(),
       mappings: snapshot.mappings,
     });

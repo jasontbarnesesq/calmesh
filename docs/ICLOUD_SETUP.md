@@ -60,13 +60,15 @@ npm run dev -- sync <rule-id>          # follows dryRun in the config (true by d
 npm run dev -- sync <rule-id> --live   # writes busy blocks
 ```
 
-Leave out the rule id to run every enabled rule. The destination must be iCloud and the rule busy-only; other rules are reported and not run. Output is counts only, and the command exits with an error if any write failed.
+Leave out the rule id to run every enabled rule. The destination must be iCloud and the rule busy-only; other rules are reported and not run. Output is counts only, and the command exits with an error if any write failed or any removal was held.
 
 - **No duplicates:** each block's file name is derived from its rule and source event, so repeating an interrupted run, or losing `state/mappings.json`, finds the existing block.
 - **Only its own events:** CalMesh confirms it created an event before changing or deleting it, and never overwrites a change made since that check.
 - **No invitations:** attendees are never written, so iCloud has nobody to email.
 - **Blocks you change by hand:** a block you delete or edit stays that way until its source event changes.
-- **Keep `state/mappings.json`:** it records which blocks exist. Without it, CalMesh can't remove a block whose source event is later cancelled.
+- **Deleted events:** when an event is deleted from the source calendar, or moved outside the sync window, its block is removed on the next run. Blocks for events that have simply passed out of the window stay as history.
+- **When removal is held:** CalMesh removes nothing for a route if part of the source calendar couldn't be read and it can't tell which event was affected, or if more than 5 source events, making up more than half of those it was tracking in the window, disappear at once. The output says `HELD`; new and changed events still sync. If you really did delete them, run `sync <rule-id> --live --allow-mass-delete` once.
+- **Keep `state/mappings.json`:** it records which blocks exist, using hashed event ids plus each event's start and end time. Without it, CalMesh can't remove a block whose source event was deleted or cancelled.
 
 ## How it reads your calendar
 
@@ -77,6 +79,5 @@ Leave out the rule id to run every enabled rule. The destination must be iCloud 
 
 ## Not built yet
 
-- **Removing blocks for deleted events.** An event _marked_ cancelled or changed to "free" has its block removed. An event _deleted_ from the source calendar leaves its block behind for now. Don't rely on live sync day to day until this is built.
 - Removing blocks when a rule is deleted or disabled
 - Testing against a real CalDAV server; tests so far use a simulated iCloud
